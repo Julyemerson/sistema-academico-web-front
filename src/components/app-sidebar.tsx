@@ -4,6 +4,7 @@ import {
   BookOpen, // Para Cursos
   Library, // Para Disciplinas
   LayoutDashboard,
+  Users,
 } from "lucide-react";
 import {
   Sidebar,
@@ -43,6 +44,11 @@ const items = [
     title: "Disciplinas",
     url: "/disciplinas",
     icon: Library,
+  },
+  {
+    title: "Turmas",
+    url: "/turmas",
+    icon: Users,
   },
 ];
 

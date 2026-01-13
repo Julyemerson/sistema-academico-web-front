@@ -3,7 +3,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus } from "lucide-react";
+import { Plus, GraduationCap } from "lucide-react";
 
 // UI Components
 import { Button } from "@/components/ui/button";
@@ -31,17 +31,29 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+// Importação do Select
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 // Services
 import { getAlunos, createAluno } from "@/services/alunos";
+import { getCursos } from "@/services/cursos"; // Importamos o serviço de cursos
 
-// 1. Configuração da Rota com Loader (Busca dados ao entrar na página)
+// 1. Loader: Carrega Alunos E Cursos
 export const Route = createFileRoute("/alunos")({
   component: AlunosPage,
-  loader: () => getAlunos(),
+  loader: async () => {
+    const [alunos, cursos] = await Promise.all([getAlunos(), getCursos()]);
+    return { alunos, cursos };
+  },
 });
 
-// Schema de validação do formulário
+// Schema atualizado: curso_id agora é tratado como string no formulário
 const formSchema = z.object({
   nome: z.string().min(2, "Nome é obrigatório"),
   sobrenome: z.string().min(2, "Sobrenome é obrigatório"),
@@ -49,15 +61,17 @@ const formSchema = z.object({
   data_nascimento: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Use o formato YYYY-MM-DD"),
-  curso_id: z.coerce.number().min(1, "ID do curso é obrigatório"),
+  curso_id: z.string("Selecione um curso").min(1),
 });
 
-function AlunosPage() {
-  const alunos = Route.useLoaderData(); // Dados vindos do loader
-  const router = useRouter(); // Para recarregar a página após salvar
-  const [open, setOpen] = useState(false); // Controle do Dialog
+type FormValues = z.infer<typeof formSchema>;
 
-  // Configuração do formulário
+function AlunosPage() {
+  // Desestruturamos os dados do loader
+  const { alunos, cursos } = Route.useLoaderData();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+
   const form = useForm({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -65,27 +79,37 @@ function AlunosPage() {
       sobrenome: "",
       matricula: "",
       data_nascimento: "",
-      curso_id: 0, // Inicia como 0 (número)
+      curso_id: "", // Valor inicial vazio para o placeholder funcionar
     },
   });
-  // Função de submit
-  async function onSubmit(values: z.infer<typeof formSchema>) {
+
+  async function onSubmit(values: FormValues) {
     try {
-      await createAluno(values);
-      setOpen(false); // Fecha o modal
-      form.reset(); // Limpa o formulário
-      router.invalidate(); // Recarrega os dados da tabela automaticamente
+      // Conversão final: String -> Number para a API
+      await createAluno({
+        ...values,
+        curso_id: Number(values.curso_id),
+      });
+      setOpen(false);
+      form.reset();
+      router.invalidate();
     } catch (error) {
       console.error("Erro ao salvar:", error);
-      alert("Erro ao salvar aluno. Verifique o console.");
+      alert("Erro ao salvar aluno.");
     }
   }
+
+  // Helper para mostrar o nome do curso na tabela
+  const getNomeCurso = (id: number) =>
+    cursos.find((c) => c.id === id)?.nome || `ID: ${id}`;
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight">Alunos</h2>
+          <h2 className="text-3xl font-bold tracking-tight flex items-center gap-2">
+            <GraduationCap className="h-8 w-8" /> Alunos
+          </h2>
           <p className="text-muted-foreground">
             Gerencie a listagem e matrícula dos alunos.
           </p>
@@ -165,24 +189,33 @@ function AlunosPage() {
                   />
                 </div>
 
+                {/* --- CAMPO SELECT DE CURSO --- */}
                 <FormField
                   control={form.control}
                   name="curso_id"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>ID do Curso</FormLabel>
-                      <FormControl>
-                        {/* Input numérico simples por enquanto */}
-                        <Input
-                          type="number"
-                          placeholder="1"
-                          {...field}
-                          value={field.value as number}
-                          onChange={(e) =>
-                            field.onChange(Number(e.target.value))
-                          }
-                        />
-                      </FormControl>
+                      <FormLabel>Curso</FormLabel>
+                      <Select
+                        onValueChange={field.onChange}
+                        defaultValue={field.value}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="Selecione o curso..." />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {cursos.map((curso) => (
+                            <SelectItem
+                              key={curso.id}
+                              value={curso.id.toString()}
+                            >
+                              {curso.nome}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -197,7 +230,6 @@ function AlunosPage() {
         </Dialog>
       </div>
 
-      {/* Tabela de Listagem */}
       <div className="border rounded-md">
         <Table>
           <TableHeader>
@@ -206,7 +238,7 @@ function AlunosPage() {
               <TableHead>Nome</TableHead>
               <TableHead>Sobrenome</TableHead>
               <TableHead>Data Nasc.</TableHead>
-              <TableHead>Curso (ID)</TableHead>
+              <TableHead>Curso</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -232,7 +264,8 @@ function AlunosPage() {
                       "pt-BR"
                     )}
                   </TableCell>
-                  <TableCell>{aluno.curso_id}</TableCell>
+                  {/* Exibe o nome do curso em vez do ID */}
+                  <TableCell>{getNomeCurso(aluno.curso_id)}</TableCell>
                 </TableRow>
               ))
             )}
